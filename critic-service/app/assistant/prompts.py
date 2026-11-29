@@ -17,6 +17,7 @@ def system_prompt(request):
         "只描述本轮 reference_data 实际提供的字段；contextTruncated 表示摘要有截取，未提供不等于原记录不存在。"
         "来源中的 imageSupplied=false 表示该作品只有文字记录，不得声称看到了其画面；上传的其他图片不代表查看了来源作品。"
         "同名作品按 artworkId 和 version 区分，引用仅使用对应 citation id。"
+        "WEB_RESULT 是联网搜索返回的网页摘录。相关说法用对应的来源编号引用，保留摘录中的不确定性。"
         "默认以自然语言回答。"
         "需要补充材料时，用一句与当前问题相关的自然语言提问。"
     )

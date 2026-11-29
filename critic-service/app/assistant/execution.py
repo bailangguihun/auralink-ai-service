@@ -64,6 +64,7 @@ class Runtime:
                     "imageMimeTypes": ["image/jpeg", "image/png"] if m.capabilities.images else []},
                 "evidence": m.evidence} for m in self.settings.models],
             "retrieval": {"state": "AVAILABLE" if self.settings.ragflow.enabled else "NOT_CONFIGURED"},
+            "executionCapabilities": {"citationTypes": ["PLATFORM_ARTWORK", "RAGFLOW_DOCUMENT", "WEB_RESULT"]},
             "limits": {"concurrency": self.settings.limits.concurrency}}
 
     def admit(self, request):
