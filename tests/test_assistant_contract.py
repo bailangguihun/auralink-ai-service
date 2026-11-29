@@ -136,6 +136,7 @@ def test_private_auth_and_model_catalog_do_not_reveal_secrets(config):
         assert client.get("/internal/v1/assistant/models").status_code == 401
         result = client.get("/internal/v1/assistant/models", headers={"Authorization": "Bearer " + config[2].read_text()})
     assert result.status_code == 200
+    assert "WEB_RESULT" in result.json()["executionCapabilities"]["citationTypes"]
     models = result.json()["models"]
     assert [x["id"] for x in models] == ["text", "vision"]
     assert [x["capabilities"]["images"] for x in models] == [False, True]
@@ -192,12 +193,15 @@ async def test_no_rag_chat_uses_only_explicit_model_route(config):
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Bytes(frames()))
 
     state.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    req = command(state, retrievalStates={"artworks": "EMPTY", "ragflow": "DISABLED"})
+    citation = {"type": "WEB_RESULT", "id": str(uuid4()), "text": "故宫博物院的网页摘录"}
+    req = command(state, retrievalStates={"artworks": "EMPTY", "ragflow": "DISABLED"}, citations=[citation])
     events = [event async for event in state.stream(req, state.model("text"), state.admit(req))]
     assert events[-1].startswith("event: done")
     assert len(seen) == 1
     assert seen[0][0] == "http://127.0.0.1:19001/v1/chat/completions"
     assert seen[0][1]["model"] == "text-model"
+    reference_data = seen[0][1]["messages"][0]["content"].split("\nreference_data=", 1)[1]
+    assert json.loads(reference_data)["citations"] == [citation]
     await state.close()
 
 
