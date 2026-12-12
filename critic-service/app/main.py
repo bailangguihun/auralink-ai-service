@@ -14,7 +14,7 @@ from .config import get_settings
 from .dimensions import PROFILES, get_profile
 from .image_utils import InvalidImageError, prepare_image
 from .llm import ModelOutputError, VisionLLM
-from .orchestrator import EvaluationOrchestrator
+from .orchestrator import BlankDimensionConclusion, EvaluationOrchestrator
 from .schemas import EvaluationMeta, EvaluationResponse, HealthResponse
 
 load_dotenv()
@@ -153,6 +153,12 @@ async def create_evaluation(
         )
     except InvalidImageError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except BlankDimensionConclusion as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="模型评估结果不可用：最终报告缺少维度结论",
+            headers={"X-Auralink-Critic-Error": "INVALID_RESPONSE"},
+        ) from exc
     except (ModelOutputError, ValueError) as exc:
         logger.exception("Evaluation model output failed")
         raise HTTPException(status_code=502, detail=f"模型评估结果不可用：{exc}") from exc
