@@ -1,12 +1,12 @@
 # 协作与发布
 
-日常开发从最新 `main` 创建功能分支，提交 PR 到 `main`。写清问题、修改后的行为、实际验证结果和发布影响，由项目负责人审查后合并。`main` 用于集成变更，`release` 用于记录已批准发布的版本。
+先检查 `git status --short --branch` 和 `git worktree list`，保留其他任务的分支与工作区。日常开发从核验过的远端 `main` 创建功能分支，提交 PR 到 [本仓库](https://github.com/bailangguihun/auralink-ai-service) 的 `main`。按[模板](.github/pull_request_template.md)记录行为、关联仓库及验证结果，合并前核验实际权限与分支规则。按项目约定，仅 `bailangguihun` 通过 PR 合入 `main` 和 `release`。`main` 用于集成变更，`release` 用于记录已批准发布的版本。
 
-发布时从**本仓库的 `main` 向 `release`** 创建 PR。禁止把功能分支或 fork 的同名 `main` 直接合入 `release`。`AI Service CI` 会验证分支名和来源仓库。`AI source checks` 继续作为既有必需检查，包含源码编译与 Guide/Critic 契约测试；`release` 还需 `Verify main-to-release promotion`。两类服务测试失败都会使已有必需检查失败。
+发布时从**本仓库的 `main` 向 `release`** 创建 PR。禁止把功能分支或 fork 的同名 `main` 直接合入 `release`。`AI Service CI` 会验证分支名和来源仓库。`AI source checks` 继续作为既有必需检查，包含源码编译与 Guide、Critic、Assistant 和候选清单测试。`release` 还需 `Verify main-to-release promotion`。
 
 ## 检查范围
 
-CI 使用与当前生产服务一致的 Python 3.10。`AI source checks` 编译 Guide、Critic、三个旧服务和测试目录的第一方 Python，要求当前服务的模块、依赖文件及旧服务关键入口存在。该步骤不导入服务，也不编译 `vmm-service/third_party` 中的 AudioCraft 快照。
+[源码检查工作流](.github/workflows/ci.yml)使用 Python 3.10，运行命令见 [README](README.md#安装与测试)。`AI source checks` 编译 Guide、Critic、三个旧服务和测试目录的第一方 Python，要求当前服务的模块、依赖文件及旧服务关键入口存在。该步骤不导入服务，也不编译 `vmm-service/third_party` 中的 AudioCraft 快照。
 
 同一个 `AI source checks` job 随后安装两个轻量服务的声明依赖，通过进程内客户端验证配置、鉴权、健康/就绪、请求结构及确定性本地评价流程。测试隔离私有环境配置并阻止 provider 网络传输，不使用真实密钥或 GPU。
 
@@ -16,8 +16,8 @@ CI 使用与当前生产服务一致的 Python 3.10。`AI source checks` 编译 
 
 模型权重、模型缓存、运行数据库、生成音频、真实环境文件和密钥不进入 Git。使用可提交的示例配置记录所需变量，实际值由服务器配置提供。更新模型或 GPU 依赖前，核对当前运行环境、磁盘空间和恢复方式。
 
-## 当前发布状态
+## 发布影响
 
-当前源码迁入和 CI **尚不执行 release 合并后的生产部署**。接通发布需通过 Deploy 的 R25 统一控制，核验组件提交 SHA、源码/环境包装器摘要绑定、进程身份与健康/就绪，并保留完整回滚状态，详见 [R25 发布边界](docs/r25-ai-services.md)。
+修改服务模块、依赖或打包路径时，同步对照[候选创建器](scripts/ai_release_candidate.py)与 [Deploy 接收器](https://github.com/bailangguihun/auralink-deploy/blob/main/r25/ai_release_candidate.py)，运行 `python -m pytest -q tests/test_ai_release_candidate.py`。修改私有协议或响应时，在 PR 中列出对应 Core/Web 版本、兼容顺序、未验收项和回退依据。
 
-Guide/Critic 已确认属于当前国画项目并纳入本仓库；运行和部署职责由 Deploy 管理。MusicGen、Vision、VMM 保留源码，当前 R25 发布不启动它们。
+`release` 工作流包含有条件的生产发布步骤。按[发布说明](docs/r25-release.md)分别记录源代码版本、候选身份、控制器结果和实际服务验收。

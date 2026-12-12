@@ -1,20 +1,17 @@
 # ArtLIVE 画智体 · AI Services
 
-ArtLIVE 的内部 AI 服务集合。当前 R25 由两个轻量 Python 服务提供中国画导赏与评价能力；用户、任务、媒体和业务 API 统一由 [auralink-core-api](https://github.com/bailangguihun/auralink-core-api) 管理。
+本仓库维护导赏、智能评析和国画助手的模型执行。用户身份、任务、历史记录、媒体与公开 API 归 [Core](https://github.com/bailangguihun/auralink-core-api) 管理。内部服务通过回环地址和内部令牌接收请求。[Deploy](https://github.com/bailangguihun/auralink-deploy) 管理 R25 进程、配置与回退。
 
-> AI 服务只监听回环地址，通过内部 token 与 Core API 通信。真实密钥、模型、图片、数据库及运行环境文件不进入仓库。
+## 按功能定位
 
-## 服务概览
+| 任务 | 代码与边界 | 主文档与离线验证 |
+| --- | --- | --- |
+| 国画助手 | [路由](critic-service/app/assistant/router.py)与[流式执行](critic-service/app/assistant/execution.py)挂在 Critic 进程内。查询既有聊天、核对发送结果走 [Core](https://github.com/bailangguihun/auralink-core-api/blob/main/docs/assistant-execution.md)，不要重新分派模型 | [助手私有协议](docs/assistant-runtime.md) · [流式、重复请求与取消](tests/test_assistant_contract.py) |
+| 智能评析 | [服务入口](critic-service/app/main.py) → [九步编排](critic-service/app/orchestrator.py) → [结果结构](critic-service/app/schemas.py)。调整报告时核对 [Core 验收](https://github.com/bailangguihun/auralink-core-api/blob/main/src/main/java/com/auralink/critic/service/CriticResponseValidator.java) 与 [Web 解析](https://github.com/bailangguihun/auralink-web/blob/main/lib/painting-insight-contracts.ts) | [评析契约](critic-service/README.md) · [两套方案](tests/test_critic_contract.py) |
+| 画作导赏 | [Flask 入口](guide_service/app.py) → [结构校验](guide_service/schema.py) | [导赏契约](guide_service/README.md) · [导赏测试](tests/test_guide_contract.py) |
+| 源码打包与发布 | [候选清单](scripts/ai_release_candidate.py) · [发布工作流](.github/workflows/release-candidate.yml) | [发布条件](docs/r25-release.md) · [清单测试](tests/test_ai_release_candidate.py) |
 
-| 目录 | 能力 | 技术与 R25 端口 | 当前状态 |
-| --- | --- | --- | --- |
-| `guide_service/` | 根据画作资料生成结构化中文导赏 | Flask · `127.0.0.1:19084` | R25 使用 |
-| `critic-service/` | 四维专家两轮复议与综合评价 | FastAPI · `127.0.0.1:19085` | R25 使用 |
-| `musicgen-service/` | 音乐生成 | Python | 保留，R25 不启动 |
-| `vision-service/` | 视觉理解 | Python | 保留，R25 不启动 |
-| `vmm-service/` | 本地多模态音乐生成 | Python / GPU | 保留，R25 不启动 |
-
-生产进程和发布由 [auralink-deploy](https://github.com/bailangguihun/auralink-deploy) 的 R25 控制器管理；本仓库 CI 不操作生产环境。
+Guide 和 Critic 的 R25 约定端口分别为 `19084`、`19085`。助手与评析共用后者，两者分别检查就绪状态。MusicGen、Vision、VMM 保留独立源码，均不包含在这个发布包中。VMM 单独受 [Deploy 生命周期管理](https://github.com/bailangguihun/auralink-deploy/blob/main/docs/vmm-managed-lifecycle.md)。具体服务是否运行及允许调用，需核验目标环境。
 
 ## Guide Service
 
@@ -63,15 +60,14 @@ Critic 使用四位专家独立观察、共享意见复议，再由主持人汇�
 
 ### 安装与测试
 
-在仓库根目录执行：
+用 Python 3.10 从新克隆开始。已有独立工作树时，直接在仓库根目录从创建虚拟环境开始。
 
 ```bash
 git clone https://github.com/bailangguihun/auralink-ai-service.git
 cd auralink-ai-service
 
-python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# Linux/macOS: source .venv/bin/activate
+python3.10 -m venv .venv
+source .venv/bin/activate
 
 python -m pip install -r guide_service/requirements.txt \
   -r critic-service/requirements.txt
@@ -92,6 +88,8 @@ python -m pytest -q tests
 ```bash
 python -m pytest -q tests/test_guide_contract.py
 python -m pytest -q tests/test_critic_contract.py
+python -m pytest -q tests/test_assistant_*.py
+python -m pytest -q tests/test_ai_release_candidate.py
 ```
 
 离线测试通过只证明接口、鉴权和数据契约符合预期，不代表真实模型连通性、生成质量或 GPU 推理已经验证。
@@ -114,7 +112,7 @@ R25 生产环境由托管包装器注入配置并管理进程，不要用本地�
 
 ## 配置与安全
 
-可提交的 [`.env.example`](.env.example) 只记录无密钥示例。Guide 与 Critic 的主要配置包括：
+可提交的 [`.env.example`](.env.example) 只记录无密钥示例。助手的独立配置入口见[私有执行协议](docs/assistant-runtime.md)。以下为 Guide 与 Critic 的主要配置。
 
 ### Guide
 
@@ -141,12 +139,6 @@ R25 生产环境由托管包装器注入配置并管理进程，不要用本地�
 - 未知执行策略、配置缺失或能力不匹配时必须保持不可用。
 - 不要在发布过程中原地重装生产虚拟环境依赖。
 
-## 发布流程
+## 协作与发布
 
-- 日常开发：功能分支 → `main` Pull Request
-- 阶段发布：本仓库 `main` → `release` Pull Request
-- CI 使用 Python 3.10，执行第一方源码编译和 Guide/Critic 离线契约测试
-- `release` 还需验证发布来源
-- CI 不发布生产版本，也不证明旧 GPU 服务能够加载或推理
-
-生产发布必须经过版本绑定、健康与就绪检查及可恢复回滚流程。详见 [R25 AI 服务边界](docs/r25-ai-services.md)、[R25 发布说明](docs/r25-release.md) 和 [贡献说明](CONTRIBUTING.md)。
+[贡献说明](CONTRIBUTING.md)列出开发与检查流程。普通 PR 的[源码检查](.github/workflows/ci.yml)只执行离线验证。向 `release` 推送或在该分支手动运行[发布工作流](.github/workflows/release-candidate.yml)可能触发生产发布，先核对[工作流条件和结果](docs/r25-release.md)与 [R25 运行边界](docs/r25-ai-services.md)。
