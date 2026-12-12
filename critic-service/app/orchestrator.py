@@ -14,6 +14,10 @@ from .prompts import (
 from .schemas import DimensionAssessment, FinalReport
 
 
+class BlankDimensionConclusion(ValueError):
+    """The chair returned a final assessment without a conclusion."""
+
+
 class EvaluationOrchestrator:
     """Parallel specialist review -> peer revision -> chair synthesis."""
 
@@ -73,6 +77,10 @@ class EvaluationOrchestrator:
             missing = set(expected) - set(received)
             extra = set(received) - set(expected)
             raise ValueError(f"主持人维度不完整，缺少={missing}，多出={extra}")
+        # Validate after structured_vision to avoid a paid schema retry. Treat
+        # BOM as whitespace like the Web reader, without changing stored text.
+        if any(not item.conclusion.replace("\ufeff", "").strip() for item in report.dimension_assessments):
+            raise BlankDimensionConclusion()
         ordered = []
         for dimension in dimensions:
             item = received[dimension.id]

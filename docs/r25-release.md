@@ -1,23 +1,22 @@
-# Guide / Critic 的 release 发布
+# AI 服务的 release 发布
 
-日常功能分支先合入 `main`，通过现有 `AI source checks`，再由同一仓库的 `main` PR 合入 `release`。`Release R25 Guide and Critic` 工作流只接受 `release`，重新执行离线服务契约测试和候选完整性测试。
+[源码检查](../.github/workflows/ci.yml)用于开发分支的 PR 和 `main` 集成。[发布工作流](../.github/workflows/release-candidate.yml)由推送 `release` 或手动运行触发。手动运行也必须通过来源检查，仅接受 `bailangguihun/auralink-ai-service` 的 `refs/heads/release`。晋级路径见[协作说明](../CONTRIBUTING.md)。
 
-候选固定包含当前 R25 的 19 个 Python/requirements 文件，并记录完整 commit、Actions run/attempt、逐文件 SHA-256、依赖摘要和归档摘要。创建器确认本地字节等于该 commit 的 Git blob。旧音乐服务、环境文件、凭据、模型、图片和缓存不进入候选。
+## 先确认工作流走到了哪一步
 
-部署由 Deploy 仓库审核后的固定服务器控制器执行；候选不能携带或选择服务器脚本。生产 `SERVER_HOST`、`SERVER_PORT`、`SERVER_USER`、`SERVER_SSH_KEY` secrets 和 `SERVER_HOST_KEY` 公钥变量在 `production` environment 配置。仓库变量 `R25_DEPLOY_ENABLED` 只有为字符串 `true` 才建立服务器连接；默认关闭时 summary 显示 `NOT_DEPLOYED`，仅保留候选 artifact。
+| 阶段 | 行为与可核验证据 |
+| --- | --- |
+| `candidate` | 运行离线测试、生成并验证 `ai-release-candidate.json` 和 `ai-source.zip`。核对提交、Actions run ID、attempt 和摘要。产物不携带服务器控制器。 |
+| `deployment-disabled` | 仓库变量 `R25_DEPLOY_ENABLED` 不等于字符串 `true` 时记录 `NOT_DEPLOYED`，不连接服务器。 |
+| `publish` | 开关为 `true` 时进入 `production` 环境，受该环境当次规则约束。核对发布头、传输候选并调用预装的 R25 控制器。等待审批或传输结束都不能证实切换。 |
+| 控制器与验收 | `AI_IDENTICAL_SOURCE_REGISTERED` 表示源码相同、登记来源，`AI_SOURCE_PUBLISHED` 表示已切换源码。核对事务、当前版本及[服务就绪](r25-ai-services.md)，单列尚未执行的真实模型验收。 |
 
-目前生产控制器尚未安装，部署开关保持关闭。后续开启前依照 Deploy 的 `r25/AI_RELEASE_CONTRACT.md` 安装与演练，不把候选上传成功当作生产发布完成。
+开关值、审批和安装状态随环境变化，以对应运行及控制器记录为准。失败或中断时保留原始失败和事务记录，按 [Deploy 发布契约](https://github.com/bailangguihun/auralink-deploy/blob/main/r25/AI_RELEASE_CONTRACT.md)核验恢复状态。涉及助手与 Critic 协同变更时，还需核对[后继发布的兼容条件](https://github.com/bailangguihun/auralink-deploy/blob/main/docs/assistant-illustration-core-successor.md)。
 
-实际源码升级与 Core/Web 共用部署锁。控制器暂停 owned Java/watchdog 后再次确认 AI 任务空闲，只重启发生变化的 Guide/Critic，验证真实健康、内部鉴权与配置，再恢复原 Core 版本和 watchdog。Web/Tunnel 保持运行。失败时根据私有事务记录恢复原源码；恢复不完整时拒绝后续启动/发布。
+## 候选文件与兼容范围
 
-当前契约允许审核后的源码变化，拒绝 requirements 变化和未纳入清单的新模块，不在生产 Python 环境现场安装依赖。新增依赖或运行模块应连同 Deploy 契约单独审查。源码与现有生产完全相同时只返回 `AI_IDENTICAL_SOURCE_REGISTERED`；实际改动部署返回 `AI_SOURCE_PUBLISHED`。生产运行验证仍需另行记录。
+[创建器](../scripts/ai_release_candidate.py)的 CLI 默认生成 V2，覆盖 Guide、Critic 和 Assistant。V1 是早期 19 文件基线，V2 增加 8 个 Assistant 模块。版本、仓库身份与完整清单由创建器和 [Deploy 接收器](https://github.com/bailangguihun/auralink-deploy/blob/main/r25/ai_release_candidate.py)分别验证，目标主机的策略还必须允许该版本。旧音乐服务、环境文件、模型、媒体和缓存不进入候选。
 
-本地创建候选需要真实 Git checkout，且 `--commit` 为当前 HEAD：
+创建器要求 checkout 的 HEAD 和所选文件的 Git blob 与指定提交一致。新增运行模块要同步审核两端清单。依赖变更需单独评估候选环境和回退方式，不在现有生产环境内直接安装依赖。
 
-```bash
-python scripts/ai_release_candidate.py create --source . --output dist/r25-ai \
-  --repository Hang-666-star/auralink-ai-service --ref refs/heads/release \
-  --commit <full-commit> --run-id <actual-run-id> --run-attempt <actual-attempt>
-```
-
-不要为手工源码副本编造 Actions 身份；实际工作流会自动填入以上值。测试可以使用隔离 fixture 验证结构和拒绝场景，不能把 fixture 当作可部署的候选。
+在仓库根目录用 `python -m pytest -q tests/test_ai_release_candidate.py` 离线验证清单、身份和拒绝路径。发布身份由正式工作流提供，不为本地测试编造可发布的运行记录。

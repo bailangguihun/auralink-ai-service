@@ -1,6 +1,9 @@
-# Assistant S2 private execution contract
+# 国画助手私有执行协议
 
-This is an isolated implementation candidate, not a production installation.
+[Critic 进程](../critic-service/app/main.py)内的[私有路由](../critic-service/app/assistant/router.py)由 Core 调用。浏览器断线恢复、请求键核对或关闭均属于 [Core 受理协议](https://github.com/bailangguihun/auralink-core-api/blob/main/docs/assistant-execution.md)。读取历史无需再次提交 `/executions`。验证入口为[离线协议测试](../tests/test_assistant_contract.py)和[活动事件测试](../tests/test_assistant_provider_activity.py)。
+
+此文描述源码与协议。下文 S2、首发配置和带日期的验收段落仅适用于各自记录的版本。是否启用以目标环境的配置和认证就绪检查为准。
+
 Core owns authorization, durable state, branches, citations, leases and replay.
 The existing Critic FastAPI listener hosts `/internal/v1/assistant`; Guide,
 Critic configuration and `/health` semantics are unchanged. No new supervisor.
@@ -32,7 +35,7 @@ are never returned. Model capability labels are configuration declarations,
 not verification of provider capabilities. Only JPEG/PNG image input is
 supported, checked for format/MIME/bytes/pixels off the event loop. No WebP.
 
-## First release: external RAG deferred
+## First release profile (historical) — external RAG deferred
 
 The approved first-release scope uses `"ragflow":{"enabled":false}`. Omit
 `baseUrl`, `apiKeyFile` and `datasetIds`; they are not startup dependencies in
@@ -50,9 +53,13 @@ The S5 validation allowance is not ongoing production model-spend approval.
 
 ## Wire contract
 
+以下路径相对于 `/internal/v1/assistant`。模型目录中的 `executionCapabilities.citationTypes` 声明可处理的引用种类，包括 `PLATFORM_ARTWORK`、`RAGFLOW_DOCUMENT` 和 `WEB_RESULT`。[Core 联网搜索配置](https://github.com/bailangguihun/auralink-core-api/blob/main/src/main/java/com/auralink/assistant/AssistantExecutionConfiguration.java)另行检查服务配置与数据库能力。声明支持网页引用不能证明搜索已启用。
+
+[流式执行](../critic-service/app/assistant/execution.py)在请求携带插图时间预算且满足图片、模型和内容条件时，可能追加一次插图定位调用。此时可额外发出插图用量事件，并在 `done` 中附带 `illustratedAnswer`。取消接口只回报尝试状态和是否请求了取消，最终结果由 Core 记录。
+
 * GET `/models` returns `{contractVersion:1,configSha256,models:[{id,providerId,
   modelId,label,configured,enabled,capabilities:{images,streaming,imageMimeTypes},
-  evidence}],retrieval:{state},limits}`; the hash is SHA-256 of exact JSON bytes.
+  evidence}],retrieval:{state},executionCapabilities:{citationTypes},limits}`; the hash is SHA-256 of exact JSON bytes.
 * GET `/readiness` returns `{contractVersion:1,state:"READY",configSha256}`.
 * POST `/retrieval`: `{contractVersion:1,configSha256,enabled,query}`. Returns
   `{contractVersion:1,source:"RAGFLOW",state,citations}`. States DISABLED,
@@ -68,15 +75,14 @@ The S5 validation allowance is not ongoing production model-spend approval.
   purpose:"CHAT"|"SUMMARY",modelKey,messages:[{role:"user"|"assistant",content,
   images:[{mimeType,dataBase64}]}],citations:[],retrievalStates:{},
   budgets:{totalMs?,maxOutputTokens?}}`.
-* POST `/executions/{attemptId}/cancel` closes the active provider stream.
+* POST `/executions/{attemptId}/cancel` requests cancellation for an active attempt.
 
 SSE events have JSON data: `delta {text}`, `usage {providerReported:{prompt_tokens,
 completion_tokens,total_tokens},purpose}`, `choices {cards:[{id,title,options:
 [{id,label}]}]}`, `done {finishReason,usageMayBeUnavailable:true}`, `error {code}`.
 Only explicit done is success. EOF/malformed/oversized streams, idle/total
  timeout and transport failure emit error. Incremental UTF-8, CRLF and multiline
-SSE data are supported; frame and total output bounded. No retries, redirects,
-proxy-env inheritance or provider switching. Unknown provider outcomes may
+SSE data are supported; frame and total output bounded. The primary stream does not retry, follow redirects, inherit proxy settings or switch providers. Unknown provider outcomes may
 still be billed; Core must never auto-replay a recorded dispatch intent.
 
 The private stream also carries `heartbeat {kind:"provider_activity"}` after an
